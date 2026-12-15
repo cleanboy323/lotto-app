@@ -2,7 +2,6 @@ name: Update Lotto Data
 
 on:
   schedule:
-    # 매주 토요일 21:15 KST (UTC 12:15) 자동 실행
     - cron: '15 12 * * 6'
   workflow_dispatch:
 
@@ -13,25 +12,47 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Fetch all lotto draws from GitHub mirror
+        run: |
+          python3 - << 'EOF'
+          import json, urllib.request
+          from datetime import datetime, timezone
 
-      - name: Fetch latest lotto draws
-        run: python3 scripts/update_lotto.py
+          URL = "https://smok95.github.io/lotto/results/all.json"
+          req = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              raw = json.loads(resp.read().decode("utf-8"))
 
-      - name: Commit and push if updated
+          draws = []
+          for item in raw:
+              nums = item.get("numbers", [])
+              if len(nums) == 6:
+                  draws.append({
+                      "drwNo": int(item["draw_no"]),
+                      "date": str(item.get("date", ""))[:10],
+                      "nums": sorted([int(n) for n in nums])
+                  })
+
+          draws.sort(key=lambda x: x["drwNo"])
+          out = {
+              "updatedAt": datetime.now(timezone.utc).isoformat(),
+              "latestRound": draws[-1]["drwNo"] if draws else 0,
+              "draws": draws
+          }
+          with open("lotto-data.json", "w", encoding="utf-8") as f:
+              json.dump(out, f, ensure_ascii=False, indent=2)
+          print(f"Saved {len(draws)} draws. Latest: {out['latestRound']}")
+          EOF
+      - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add lotto-data.json
           if ! git diff --cached --quiet; then
-            git commit -m "Update lotto-data.json with latest draws"
+            git commit -m "Update lotto-data.json"
             git push
-          else
-            echo "No changes to commit."
           fi
