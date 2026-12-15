@@ -901,25 +901,45 @@
     })();
   </script>
   <script>
-    // Auto-load weekly updated ./lotto-data.json from GitHub Pages
+    // Auto-load ./lotto-data.json first, fallback directly to public GitHub Pages lotto dataset
     (async function loadAutoLottoData() {
+      const MIRROR_URL = 'https://smok95.github.io/lotto/results/all.json';
+
+      function extractDraws(rawList) {
+        if (!Array.isArray(rawList)) return [];
+        const sorted = [...rawList].sort((a, b) => (a.draw_no || a.drwNo || 0) - (b.draw_no || b.drwNo || 0));
+        return sorted
+          .map((d) => Array.isArray(d) ? d : (d.nums || d.numbers))
+          .filter((arr) => Array.isArray(arr) && arr.length === 6)
+          .map((arr) => arr.map(Number).sort((a, b) => a - b));
+      }
+
       try {
-        const resp = await fetch('./lotto-data.json', { cache: 'no-store' });
-        if (!resp.ok) return;
-        const json = await resp.json();
-        if (json && Array.isArray(json.draws) && json.draws.length > 0) {
-          const draws = json.draws
-            .map((d) => Array.isArray(d) ? d : d.nums)
-            .filter((arr) => Array.isArray(arr) && arr.length === 6);
-          if (draws.length > 0 && typeof applyHistoricalDraws === 'function') {
-            applyHistoricalDraws(draws);
-            const badge = document.getElementById('dataStatusBadge');
-            if (badge) {
-              badge.textContent = `자동 연동: 1~${draws.length.toLocaleString()}회차`;
-            }
-            if (typeof runSimulation === 'function') {
-              runSimulation();
-            }
+        let draws = [];
+        try {
+          const localResp = await fetch('./lotto-data.json', { cache: 'no-store' });
+          if (localResp.ok) {
+            const localJson = await localResp.json();
+            draws = extractDraws(localJson && localJson.draws);
+          }
+        } catch (e) {}
+
+        if (draws.length === 0) {
+          const mirrorResp = await fetch(MIRROR_URL, { cache: 'no-store' });
+          if (mirrorResp.ok) {
+            const mirrorJson = await mirrorResp.json();
+            draws = extractDraws(mirrorJson);
+          }
+        }
+
+        if (draws.length > 0 && typeof applyHistoricalDraws === 'function') {
+          applyHistoricalDraws(draws);
+          const badge = document.getElementById('dataStatusBadge');
+          if (badge) {
+            badge.textContent = `자동 연동: 1~${draws.length.toLocaleString()}회차`;
+          }
+          if (typeof runSimulation === 'function') {
+            runSimulation();
           }
         }
       } catch (e) {}
